@@ -39,3 +39,37 @@ body {
     transform: translateX(320%);
   }
 }
+
+.player-seek {
+  height: 0.35rem;
+  cursor: pointer;
+  appearance: none;
+  background: transparent;
+}
+
+.player-seek::-webkit-slider-runnable-track {
+  height: 0.35rem;
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+.player-seek::-webkit-slider-thumb {
+  appearance: none;
+  width: 0.9rem;
+  height: 0.9rem;
+  margin-top: -0.28rem;
+  border-radius: 9999px;
+  background: var(--accent);
+}
+
+.player-seek::-moz-range-track {
+  height: 0.35rem;
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+.player-seek::-moz-range-thumb {
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--accent);
+}

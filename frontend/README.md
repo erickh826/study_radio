@@ -2,7 +2,7 @@
 
 Next.js (TypeScript) + Tailwind UI for the Cantonese Radio Show Generator.
 
-**Step 2 scope:** upload / paste → generate flow with loading and success/error states. In-app audio player and Q&A land in later steps.
+**Step 3 scope:** upload / paste → generate → in-app player + script highlight. Question insert (director UI) lands in a later step.
 
 ## Prerequisites
 
@@ -55,14 +55,14 @@ npm run dev
 ```
 
 - Backend: http://localhost:8000 (docs at `/docs`, health at `/health`)
-- Frontend: http://localhost:3000 (API status + upload/paste generate form)
+- Frontend: http://localhost:3000 (API status + generate → player)
 
-## Generate flow
+## Generate + play flow
 
-On the home page:
+On the home page (`ShowStudio` composition):
 
-1. Optional course name (passed to `/upload` or `/generate`; backend injects it into Agent A).
-2. **Upload file** — PDF/TXT → `POST /upload`
-3. **Paste text** — notes → `POST /generate`
-4. While submitting, a clear “Generating…” panel stays visible (sync API, often tens of seconds).
-5. On success: `job_id`, script line count, and a clickable audio URL (open manually; player is Step 3).
+1. Phase **loading** — optional course name; upload PDF/TXT or paste text.
+2. Phase **generating** — sync API call (often tens of seconds); keep the tab open.
+3. Phase **playing** — play / pause / seek; script list highlights the current line (Ah Ming / Miss Chan) via cumulative `duration_est` (scaled to real MP3 duration when available).
+
+Director hooks for Phase 2 (`getCurrentTime`, `pauseMain`, `resumeMain`, `playClip`) live on `useAudioDirector` / `AudioDirectorHandle` — unused by the UI until the ask/insert step.

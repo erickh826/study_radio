@@ -1,5 +1,5 @@
 import { ApiStatus } from "@/components/ApiStatus";
-import { GenerateForm } from "@/components/GenerateForm";
+import { ShowStudio } from "@/components/ShowStudio";
 
 export default function Home() {
   return (
@@ -13,7 +13,7 @@ export default function Home() {
         aria-hidden
       />
 
-      <main className="relative z-10 mx-auto flex w-full max-w-3xl flex-1 flex-col px-6 py-16 sm:px-10 sm:py-20">
+      <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col px-6 py-16 sm:px-10 sm:py-20">
         <p className="font-display text-5xl leading-none text-[var(--ink)] sm:text-6xl md:text-7xl">
           Study Radio
         </p>
@@ -22,7 +22,7 @@ export default function Home() {
           paste text to generate a script and audio.
         </p>
         <ApiStatus />
-        <GenerateForm />
+        <ShowStudio />
       </main>
     </div>
   );
