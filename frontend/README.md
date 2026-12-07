@@ -2,7 +2,7 @@
 
 Next.js (TypeScript) + Tailwind UI for the Cantonese Radio Show Generator.
 
-**Step 1 scope:** scaffold, typed API client, and a shell page that shows API health. Upload form, player, and Q&A land in later steps.
+**Step 2 scope:** upload / paste → generate flow with loading and success/error states. In-app audio player and Q&A land in later steps.
 
 ## Prerequisites
 
@@ -55,4 +55,14 @@ npm run dev
 ```
 
 - Backend: http://localhost:8000 (docs at `/docs`, health at `/health`)
-- Frontend: http://localhost:3000 (green/red API status on the home shell)
+- Frontend: http://localhost:3000 (API status + upload/paste generate form)
+
+## Generate flow
+
+On the home page:
+
+1. Optional course name (passed to `/upload` or `/generate`; backend injects it into Agent A).
+2. **Upload file** — PDF/TXT → `POST /upload`
+3. **Paste text** — notes → `POST /generate`
+4. While submitting, a clear “Generating…” panel stays visible (sync API, often tens of seconds).
+5. On success: `job_id`, script line count, and a clickable audio URL (open manually; player is Step 3).

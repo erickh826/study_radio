@@ -8,7 +8,7 @@ Issues found during Phase 1 code review (2026-04-21).
 |---|---|---|---|
 | [BUG-001](BUG-001_wrong-openai-client-class.md) | High | llm_service.py, tts_service.py | ~~`AsyncAzureOpenAI` used instead of `AsyncOpenAI`~~ — **closed** (dead code deleted; Azure-only) |
 | [BUG-002](BUG-002_blocking-tts-call-in-async.md) | High | tts_service.py | ~~Blocking `.get()` call freezes event loop~~ — **closed** (run_in_executor + asyncio.gather) |
-| [BUG-003](BUG-003_course-name-param-silently-dropped.md) | Medium | llm_service.py:43,67 | `course_name` accepted but never injected into LLM prompt |
+| [BUG-003](BUG-003_course-name-param-silently-dropped.md) | Medium | llm_service.py:43,67 | ~~`course_name` accepted but never injected into LLM prompt~~ — **closed** (injected into Agent A template) |
 | [BUG-004](BUG-004_unused-variable-audio-file-path.md) | Low | main.py:149,182 | Return value of `generate_audio()` assigned but never used |
 | [BUG-005](BUG-005_hardcoded-debug-log-path.md) | Medium | debug_logger.py:8 | Log path hardcoded to a developer's local machine path |
 
