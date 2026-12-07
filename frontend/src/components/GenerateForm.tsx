@@ -4,13 +4,7 @@ import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { generate, resolveAudioUrl, upload } from "@/lib/api";
 import { ApiError, type GenerateResponse } from "@/lib/types";
 
-type Mode = "upload" | "paste";
-
-type FormState =
-  | { kind: "idle" }
-  | { kind: "submitting"; mode: Mode }
-  | { kind: "success"; result: GenerateResponse; audioUrl: string | null }
-  | { kind: "error"; message: string };
+export type GenerateMode = "upload" | "paste";
 
 const ACCEPTED_TYPES = ".pdf,.txt,application/pdf,text/plain";
 
@@ -24,18 +18,33 @@ function errorMessage(error: unknown): string {
   return "Something went wrong while generating the show.";
 }
 
-export function GenerateForm() {
+type GenerateFormProps = {
+  busy: boolean;
+  generatingMode: GenerateMode | null;
+  error: string | null;
+  onGenerating: (mode: GenerateMode) => void;
+  onSuccess: (result: GenerateResponse, audioUrl: string) => void;
+  onError: (message: string) => void;
+  onDismissError: () => void;
+};
+
+export function GenerateForm({
+  busy,
+  generatingMode,
+  error,
+  onGenerating,
+  onSuccess,
+  onError,
+  onDismissError,
+}: GenerateFormProps) {
   const courseId = useId();
   const fileId = useId();
   const textId = useId();
 
-  const [mode, setMode] = useState<Mode>("upload");
+  const [mode, setMode] = useState<GenerateMode>("upload");
   const [courseName, setCourseName] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [text, setText] = useState("");
-  const [state, setState] = useState<FormState>({ kind: "idle" });
-
-  const busy = state.kind === "submitting";
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -45,60 +54,47 @@ export function GenerateForm() {
 
     if (mode === "upload") {
       if (!file) {
-        setState({ kind: "error", message: "Choose a PDF or TXT file to upload." });
+        onError("Choose a PDF or TXT file to upload.");
         return;
       }
-      setState({ kind: "submitting", mode: "upload" });
+      onGenerating("upload");
       try {
         const result = await upload(file, courseName);
-        setState({
-          kind: "success",
-          result,
-          audioUrl: resolveAudioUrl(result.audio_url),
-        });
-      } catch (error) {
-        setState({ kind: "error", message: errorMessage(error) });
+        const audioUrl = resolveAudioUrl(result.audio_url);
+        if (!audioUrl) {
+          onError("Show generated but no audio URL was returned.");
+          return;
+        }
+        onSuccess(result, audioUrl);
+      } catch (err) {
+        onError(errorMessage(err));
       }
       return;
     }
 
     const trimmed = text.trim();
     if (!trimmed) {
-      setState({ kind: "error", message: "Paste some study notes before generating." });
+      onError("Paste some study notes before generating.");
       return;
     }
-    setState({ kind: "submitting", mode: "paste" });
+    onGenerating("paste");
     try {
       const result = await generate(trimmed, courseName);
-      setState({
-        kind: "success",
-        result,
-        audioUrl: resolveAudioUrl(result.audio_url),
-      });
-    } catch (error) {
-      setState({ kind: "error", message: errorMessage(error) });
+      const audioUrl = resolveAudioUrl(result.audio_url);
+      if (!audioUrl) {
+        onError("Show generated but no audio URL was returned.");
+        return;
+      }
+      onSuccess(result, audioUrl);
+    } catch (err) {
+      onError(errorMessage(err));
     }
-  }
-
-  function resetToIdle() {
-    setState({ kind: "idle" });
   }
 
   return (
-    <section className="mt-12 w-full max-w-xl" aria-labelledby="generate-heading">
-      <h2
-        id="generate-heading"
-        className="font-display text-2xl text-[var(--ink)] sm:text-3xl"
-      >
-        Generate a show
-      </h2>
-      <p className="mt-2 text-base leading-relaxed text-[var(--muted)]">
-        Upload notes or paste text. Generation is synchronous and can take tens
-        of seconds — keep this tab open while it runs.
-      </p>
-
+    <div className="mt-6 w-full max-w-xl">
       <div
-        className="mt-6 flex gap-1 border-b border-[var(--ink)]/10"
+        className="flex gap-1 border-b border-[var(--ink)]/10"
         role="tablist"
         aria-label="Input method"
       >
@@ -107,8 +103,8 @@ export function GenerateForm() {
           disabled={busy}
           onSelect={() => {
             setMode("upload");
-            if (state.kind === "error" || state.kind === "success") {
-              resetToIdle();
+            if (error) {
+              onDismissError();
             }
           }}
         >
@@ -119,8 +115,8 @@ export function GenerateForm() {
           disabled={busy}
           onSelect={() => {
             setMode("paste");
-            if (state.kind === "error" || state.kind === "success") {
-              resetToIdle();
+            if (error) {
+              onDismissError();
             }
           }}
         >
@@ -167,8 +163,8 @@ export function GenerateForm() {
               onChange={(event) => {
                 const next = event.target.files?.[0] ?? null;
                 setFile(next);
-                if (state.kind !== "idle") {
-                  resetToIdle();
+                if (error) {
+                  onDismissError();
                 }
               }}
               className="mt-2 block w-full text-sm text-[var(--muted)] file:mr-4 file:cursor-pointer file:border-0 file:bg-[var(--accent)] file:px-4 file:py-2 file:font-medium file:text-white file:transition hover:file:bg-[var(--accent-deep)] disabled:opacity-60"
@@ -193,8 +189,8 @@ export function GenerateForm() {
               value={text}
               onChange={(event) => {
                 setText(event.target.value);
-                if (state.kind !== "idle") {
-                  resetToIdle();
+                if (error) {
+                  onDismissError();
                 }
               }}
               disabled={busy}
@@ -242,7 +238,7 @@ export function GenerateForm() {
             </p>
           </div>
           <p className="mt-2 text-sm leading-relaxed text-[var(--muted)]">
-            {state.mode === "upload"
+            {generatingMode === "upload"
               ? "Uploading your file, drafting the dual-host script, then synthesizing audio."
               : "Drafting the dual-host script from your paste, then synthesizing audio."}{" "}
             This request stays open until the backend finishes — often 30–90
@@ -257,76 +253,25 @@ export function GenerateForm() {
         </div>
       ) : null}
 
-      {state.kind === "error" ? (
+      {error ? (
         <div
           className="mt-8 border border-rose-500/30 bg-rose-50/80 px-4 py-4 text-[var(--ink)]"
           role="alert"
         >
           <p className="font-medium text-rose-800">Generation failed</p>
           <p className="mt-1 text-sm leading-relaxed text-rose-900/80">
-            {state.message}
+            {error}
           </p>
           <button
             type="button"
-            onClick={resetToIdle}
+            onClick={onDismissError}
             className="mt-3 text-sm font-medium text-[var(--accent)] underline-offset-2 hover:underline"
           >
             Dismiss
           </button>
         </div>
       ) : null}
-
-      {state.kind === "success" ? (
-        <div
-          className="mt-8 border border-[var(--accent)]/20 bg-[var(--surface)] px-4 py-5"
-          role="status"
-          aria-live="polite"
-        >
-          <p className="font-medium text-[var(--ink)]">Show ready</p>
-          <dl className="mt-3 space-y-2 text-sm text-[var(--muted)]">
-            <div className="flex flex-wrap gap-x-2">
-              <dt className="font-medium text-[var(--ink)]">Job ID</dt>
-              <dd className="font-mono text-[var(--ink)]">{state.result.job_id}</dd>
-            </div>
-            <div className="flex flex-wrap gap-x-2">
-              <dt className="font-medium text-[var(--ink)]">Script lines</dt>
-              <dd>{state.result.script.length}</dd>
-            </div>
-            <div className="flex flex-wrap gap-x-2">
-              <dt className="font-medium text-[var(--ink)]">Status</dt>
-              <dd>{state.result.status}</dd>
-            </div>
-            <div className="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:gap-x-2">
-              <dt className="font-medium text-[var(--ink)]">Audio URL</dt>
-              <dd className="break-all">
-                {state.audioUrl ? (
-                  <a
-                    href={state.audioUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-[var(--accent)] underline-offset-2 hover:underline"
-                  >
-                    {state.audioUrl}
-                  </a>
-                ) : (
-                  <span>Not returned by API</span>
-                )}
-              </dd>
-            </div>
-          </dl>
-          <p className="mt-4 text-sm text-[var(--muted)]">
-            Open the audio link to listen. In-app player lands in the next step.
-          </p>
-          <button
-            type="button"
-            onClick={resetToIdle}
-            className="mt-3 text-sm font-medium text-[var(--accent)] underline-offset-2 hover:underline"
-          >
-            Generate another
-          </button>
-        </div>
-      ) : null}
-    </section>
+    </div>
   );
 }
 

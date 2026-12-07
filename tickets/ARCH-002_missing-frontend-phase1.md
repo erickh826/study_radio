@@ -2,7 +2,7 @@
 id: ARCH-002
 type: architecture
 severity: high
-status: open
+status: closed
 phase: 1
 files:
   - (missing: frontend/)
