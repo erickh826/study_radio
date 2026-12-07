@@ -19,7 +19,8 @@ A system for generating dual-host Cantonese radio shows from PDF/text content, w
 - ✅ Script generation with dual-host dialogue (Agent A)
 - ✅ Audio generation using Azure TTS
 - ✅ Frontend scaffold + API client + health shell
-- ⏳ Upload / play UI (next frontend steps)
+- ✅ Upload / paste → generate UI (job_id, script length, audio URL)
+- ⏳ In-app audio player + script highlight (next frontend step)
 - ⏳ Real-time Q&A interruptions (Phase 2)
 - ⏳ Polish and optimizations (Phase 3)
 
@@ -56,7 +57,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000 — the shell shows API health (green/red) from `GET /health`.
+Open http://localhost:3000 — API health plus upload/paste generate form. On success, open the returned audio URL to listen (in-app player is next).
 
 ## API Documentation
 

@@ -10,6 +10,7 @@ from app.debug_logger import log_debug
 
 # Agent A Prompt from prompt_design.md
 AGENT_A_PROMPT_TEMPLATE = """You are a scriptwriter for a popular Hong Kong radio show.
+Today's topic is: {course_name}
 Convert the provided text into a lively dialogue between two hosts: 'Ah Ming' (Male, funny, asks distinct questions) and 'Miss Chan' (Female, professional, explains concepts).
 
 Rules:
@@ -17,7 +18,8 @@ Rules:
 2. Keep the tone casual, like a morning talk show.
 3. Split the content into 30-80 short dialogue turns, each 1-2 sentences.
 4. Alternate between Host_Male (Ah Ming) and Host_Female (Miss Chan) naturally.
-5. Output ONLY valid JSON array format, no markdown, no extra text.
+5. Open by naming the topic when it is specific (not "General Study").
+6. Output ONLY valid JSON array format, no markdown, no extra text.
 
 Output format (JSON array):
 [
@@ -64,7 +66,10 @@ async def generate_script(source_text: str, course_name: Optional[str] = None) -
     })
     # #endregion
     
-    prompt = AGENT_A_PROMPT_TEMPLATE.format(source_text=truncated_text)
+    prompt = AGENT_A_PROMPT_TEMPLATE.format(
+        source_text=truncated_text,
+        course_name=(course_name.strip() if course_name and course_name.strip() else "General Study"),
+    )
     
     if settings.llm_provider == "azure_openai":
         script_json = await _call_azure_openai(prompt)

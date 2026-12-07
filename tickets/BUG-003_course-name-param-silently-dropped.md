@@ -2,7 +2,7 @@
 id: BUG-003
 type: bug
 severity: medium
-status: open
+status: closed
 files:
   - backend/app/services/llm_service.py:43
   - backend/app/services/llm_service.py:67

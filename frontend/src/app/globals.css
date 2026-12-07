@@ -3,9 +3,11 @@
 :root {
   --canvas: #e7eef3;
   --canvas-deep: #cfdce6;
+  --surface: rgba(255, 255, 255, 0.55);
   --ink: #0f1c24;
   --muted: #4a5c66;
   --accent: #1a6b7a;
+  --accent-deep: #145663;
   --background: var(--canvas);
   --foreground: var(--ink);
 }
@@ -27,4 +29,13 @@ body {
   font-family: var(--font-display), system-ui, sans-serif;
   font-weight: 700;
   letter-spacing: -0.03em;
+}
+
+@keyframes shimmer {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
 }
