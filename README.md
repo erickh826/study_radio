@@ -5,6 +5,7 @@ A system for generating dual-host Cantonese radio shows from PDF/text content, w
 ## Project Structure
 
 - `backend/` - FastAPI backend (Python)
+- `frontend/` - Next.js (TypeScript) + Tailwind UI
 - `userstory.md` - User stories and requirements
 - `system_architecture.md` - System design and flow
 - `spec.md` - Technical specifications
@@ -17,14 +18,18 @@ A system for generating dual-host Cantonese radio shows from PDF/text content, w
 - ✅ PDF/TXT upload and text extraction
 - ✅ Script generation with dual-host dialogue (Agent A)
 - ✅ Audio generation using Azure TTS
+- ✅ Frontend scaffold + API client + health shell
+- ⏳ Upload / play UI (next frontend steps)
 - ⏳ Real-time Q&A interruptions (Phase 2)
 - ⏳ Polish and optimizations (Phase 3)
 
 ## Quick Start
 
-See `backend/README.md` for detailed setup instructions.
+Run backend on **:8000** and frontend on **:3000**. Detailed setup: `backend/README.md`, `frontend/README.md`.
 
-### Windows Development (Recommended)
+### Backend (port 8000)
+
+#### Windows Development (Recommended)
 
 1. Install Docker Desktop for Windows
 2. Clone this repository
@@ -32,7 +37,7 @@ See `backend/README.md` for detailed setup instructions.
 4. Copy `env_template.txt` to `.env` and configure API keys
 5. Run `docker-compose up --build`
 
-### Local Python Development
+#### Local Python Development
 
 1. Install Python 3.11 or 3.12
 2. Navigate to `backend/` directory
@@ -42,15 +47,28 @@ See `backend/README.md` for detailed setup instructions.
 6. Copy `env_template.txt` to `.env` and configure API keys
 7. Run: `uvicorn app.main:app --reload --host 0.0.0.0 --port 8000`
 
+### Frontend (port 3000)
+
+```bash
+cd frontend
+cp .env.example .env.local   # optional; defaults to http://localhost:8000
+npm install
+npm run dev
+```
+
+Open http://localhost:3000 — the shell shows API health (green/red) from `GET /health`.
+
 ## API Documentation
 
 Once running, visit:
 - API Docs: http://localhost:8000/docs
 - Health Check: http://localhost:8000/health
+- Frontend: http://localhost:3000
 
 ## Technology Stack
 
 - **Backend**: FastAPI (Python)
+- **Frontend**: Next.js (TypeScript) + Tailwind CSS
 - **LLM**: Azure OpenAI (GPT-4o) / OpenAI / Anthropic Claude
 - **TTS**: Azure Cognitive Services Speech (Cantonese voices)
 - **Containerization**: Docker
