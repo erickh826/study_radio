@@ -17,6 +17,10 @@ ENV/
 backend/static/audio/*.mp3
 backend/static/audio/*.wav
 
+# Job script/cues JSON + local Chroma
+backend/jobs/
+backend/chroma_db/
+
 # IDE
 .vscode/
 .idea/

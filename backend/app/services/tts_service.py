@@ -14,7 +14,7 @@ from app.config import settings
 from pydub import AudioSegment
 
 
-async def generate_audio(script: List[ScriptItem], job_id: str) -> str:
+async def generate_audio(script: List[ScriptItem], job_id: str) -> tuple[str, List[float]]:
     """
     Generate audio file from script using TTS.
     
@@ -23,7 +23,7 @@ async def generate_audio(script: List[ScriptItem], job_id: str) -> str:
         job_id: Unique job identifier for file naming
     
     Returns:
-        Path to generated audio file
+        (path to generated audio file, measured segment durations in seconds)
     """
     # Ensure audio storage directory exists
     audio_dir = Path(settings.audio_storage_path)
@@ -32,11 +32,11 @@ async def generate_audio(script: List[ScriptItem], job_id: str) -> str:
     output_path = audio_dir / f"{job_id}.mp3"
     
     if settings.tts_provider == "azure":
-        await _generate_azure_tts(script, output_path)
+        durations = await _generate_azure_tts(script, output_path)
     else:
         raise ValueError(f"Unsupported TTS provider: {settings.tts_provider}")
     
-    return str(output_path)
+    return str(output_path), durations
 
 
 def _synthesize_item(item: ScriptItem) -> bytes:
@@ -74,8 +74,11 @@ def _synthesize_item(item: ScriptItem) -> bytes:
     raise RuntimeError(error_msg)
 
 
-async def _generate_azure_tts(script: List[ScriptItem], output_path: Path):
-    """Generate audio using Azure TTS. All items are synthesized concurrently."""
+async def _generate_azure_tts(script: List[ScriptItem], output_path: Path) -> List[float]:
+    """Generate audio using Azure TTS. All items are synthesized concurrently.
+
+    Returns measured segment durations in seconds (pydub length / 1000).
+    """
     if not settings.azure_speech_key:
         raise ValueError("Azure Speech key not configured")
 
@@ -101,8 +104,10 @@ async def _generate_azure_tts(script: List[ScriptItem], output_path: Path):
     if not audio_segments:
         raise ValueError("No audio segments generated")
 
+    durations = [len(segment) / 1000.0 for segment in audio_segments]
     final_audio = sum(audio_segments)
     final_audio.export(str(output_path), format="mp3")
+    return durations
 
 
 

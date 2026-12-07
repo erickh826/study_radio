@@ -171,13 +171,19 @@ Upload a PDF or TXT file and generate radio show.
       "id": 1,
       "role": "Host_Male",
       "text": "各位聽眾大家好...",
-      "duration_est": 3.5
+      "duration_est": 3.5,
+      "start_sec": 0.0
     }
+  ],
+  "cues": [
+    { "id": 1, "start_sec": 0.0, "duration": 3.5, "end_sec": 3.5 }
   ],
   "audio_url": "/static/audio/{job_id}.mp3",
   "status": "completed"
 }
 ```
+
+`duration_est` / `start_sec` / `cues` are filled from measured TTS segment lengths after concat. Script + cues are also written to `./jobs/{job_id}.json` for Phase 2 `/ask`. Both `/upload` and `/generate` call `store_document` so paste/upload both support RAG.
 
 ### `POST /generate`
 Generate radio show from plain text.
@@ -191,6 +197,9 @@ Generate radio show from plain text.
 ```
 
 **Response**: Same as `/upload`
+
+### `POST /ask` (stub — Step 5)
+Mid-playback Q&A. Accepts `{ "job_id", "question" }`; currently returns **501** until Agent B lands.
 
 ### `GET /audio/{job_id}`
 Download/serve generated audio file.
