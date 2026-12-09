@@ -25,7 +25,12 @@ from app.models import (
 from app.services.pdf_service import extract_text_from_pdf
 from app.services.llm_service import WEAK_RAG_FALLBACK_ANSWER, generate_answer, generate_script
 from app.services.tts_service import generate_audio, generate_qna_clip
-from app.services.vector_db_service import is_weak_context, retrieve_context, store_document
+from app.services.vector_db_service import (
+    VectorStoreError,
+    is_weak_context,
+    retrieve_context,
+    store_document,
+)
 from app.services.job_store_service import (
     enrich_script_timings,
     load_job_script,
@@ -33,6 +38,25 @@ from app.services.job_store_service import (
     save_job_script,
 )
 from app.debug_logger import log_debug
+
+
+def _is_server_config_value_error(exc: ValueError) -> bool:
+    """True for missing credentials / unsupported providers (not bad client input)."""
+    msg = str(exc).lower()
+    return (
+        "not configured" in msg
+        or msg.startswith("unsupported ")
+        or "unsupported llm" in msg
+        or "unsupported tts" in msg
+    )
+
+
+def _http_exception_for_value_error(exc: ValueError, *, ask: bool = False) -> HTTPException:
+    """Client/input ValueErrors → 400; server config → 503."""
+    detail = str(exc) if not ask else f"Ask failed: {exc}"
+    if _is_server_config_value_error(exc):
+        return HTTPException(status_code=503, detail=detail)
+    return HTTPException(status_code=400, detail=detail)
 
 
 app = FastAPI(
@@ -257,11 +281,11 @@ async def ask_question(request: AskRequest):
     )
 
     try:
-        rag_context = retrieve_context(job_id, question)
-        if is_weak_context(rag_context):
+        retrieval = retrieve_context(job_id, question)
+        if is_weak_context(retrieval):
             answer_text = WEAK_RAG_FALLBACK_ANSWER
         else:
-            answer_text = await generate_answer(question, rag_context)
+            answer_text = await generate_answer(question, retrieval.context)
 
         clip_id = str(uuid.uuid4())
         await generate_qna_clip(answer_text, job_id, clip_id)
@@ -276,10 +300,15 @@ async def ask_question(request: AskRequest):
             insert_after_script_id=insert_after,
             latency_ms=latency_ms,
         )
+    except VectorStoreError as e:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Ask failed: vector store unavailable ({e})",
+        )
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise _http_exception_for_value_error(e, ask=True)
     except Exception as e:
-        # Real infra failures (TTS/LLM misconfig) — still avoid leaking stack traces
+        # Real infra failures — still avoid leaking stack traces
         raise HTTPException(status_code=500, detail=f"Ask failed: {str(e)}")
 
 

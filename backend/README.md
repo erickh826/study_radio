@@ -227,7 +227,7 @@ Mid-playback Q&A: RAG (`retrieve_context`) → Agent B (brief Cantonese + hand-b
 
 **Latency (POC):** endpoint is **synchronous**. Expect several seconds (LLM + Azure TTS). `latency_ms` reports server wall time. Frontend (Step 6) should keep main audio playing while waiting.
 
-**Empty / weak RAG:** returns HTTP 200 with a graceful Cantonese “not enough notes” hand-back clip — not 500. Missing `job_id` / empty `question` → 400.
+**Empty / weak RAG:** returns HTTP 200 with a graceful Cantonese “not enough notes” hand-back clip when retrieval is empty or nearest chunks are too far in embedding distance — not 500. Chroma/embedding outages → **503** (not masked as weak RAG). Missing `job_id` / empty `question` → 400; missing LLM/TTS credentials → **503**.
 
 **Verify with curl** (after a prior `/generate` or `/upload` that stored vectors):
 ```bash

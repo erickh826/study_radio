@@ -1,7 +1,7 @@
 """Unit tests for Step 5 Agent B / POST /ask (no live LLM/TTS required)."""
 import sys
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,16 +12,27 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.main import app
 from app.services.job_store_service import resolve_insert_after_script_id
 from app.services.llm_service import WEAK_RAG_FALLBACK_ANSWER
-from app.services.vector_db_service import is_weak_context, retrieve_context, store_document
+from app.services.vector_db_service import (
+    RetrievalResult,
+    VectorStoreError,
+    is_weak_context,
+    retrieve_context,
+    store_document,
+)
 
 
 client = TestClient(app)
 
 
-def test_is_weak_context():
+def test_is_weak_context_length_and_distance():
     assert is_weak_context("") is True
     assert is_weak_context("短") is True
     assert is_weak_context("x" * 40) is False
+    # Long text but poor similarity → weak
+    assert is_weak_context("x" * 80, best_distance=1.5) is True
+    assert is_weak_context(RetrievalResult("x" * 80, best_distance=0.4)) is False
+    assert is_weak_context(RetrievalResult("x" * 80, best_distance=1.4)) is True
+    assert is_weak_context(RetrievalResult("", best_distance=0.2)) is True
 
 
 def test_retrieve_context_empty_job(tmp_path, monkeypatch):
@@ -29,7 +40,10 @@ def test_retrieve_context_empty_job(tmp_path, monkeypatch):
         "app.services.vector_db_service._CHROMA_PATH",
         str(tmp_path / "chroma"),
     )
-    assert retrieve_context("missing-job", "ROI") == ""
+    result = retrieve_context("missing-job", "ROI")
+    assert isinstance(result, RetrievalResult)
+    assert result.context == ""
+    assert is_weak_context(result)
 
 
 def test_store_and_retrieve(tmp_path, monkeypatch):
@@ -43,9 +57,38 @@ def test_store_and_retrieve(tmp_path, monkeypatch):
         "ROI 係 Return on Investment。即係投資回報率，用嚟衡量投入同回報嘅比例。",
     )
     assert n >= 1
-    ctx = retrieve_context(job_id, "咩係 ROI")
-    assert "ROI" in ctx or "回報" in ctx
-    assert not is_weak_context(ctx)
+    result = retrieve_context(job_id, "咩係 ROI")
+    assert "ROI" in result.context or "回報" in result.context
+    assert result.best_distance is not None
+    assert not is_weak_context(result)
+
+
+def test_retrieve_unrelated_treated_as_weak(tmp_path, monkeypatch):
+    """Nearest chunks that are far in embedding space count as weak RAG."""
+    monkeypatch.setattr(
+        "app.services.vector_db_service._CHROMA_PATH",
+        str(tmp_path / "chroma"),
+    )
+    job_id = "job-unrelated"
+    store_document(
+        job_id,
+        "本文件只講咖啡豆烘焙溫度同手沖比例，完全唔涉及金融投資概念。",
+    )
+    result = retrieve_context(job_id, "What is the capital of Mars in quantum finance?")
+    # Either empty after distance filter, or still weak via distance/length
+    assert is_weak_context(result)
+
+
+def test_retrieve_context_propagates_infra_failure(monkeypatch):
+    def boom(_job_id: str):
+        raise RuntimeError("chroma disk full")
+
+    monkeypatch.setattr(
+        "app.services.vector_db_service._get_collection",
+        boom,
+    )
+    with pytest.raises(VectorStoreError, match="Vector store retrieval failed"):
+        retrieve_context("any-job", "question")
 
 
 def test_resolve_insert_after_script_id():
@@ -104,6 +147,58 @@ def test_ask_weak_rag_graceful(tmp_path, monkeypatch):
         mock_tts.assert_awaited_once()
         # Should not call LLM on weak RAG
         assert "希望解答到你啦" in body["text"]
+
+
+def test_ask_vector_store_failure_is_503(monkeypatch):
+    monkeypatch.setattr(
+        "app.main.retrieve_context",
+        MagicMock(side_effect=VectorStoreError("chroma unavailable")),
+    )
+    r = client.post(
+        "/ask",
+        json={"job_id": "job-x", "question": "咩係 ROI？"},
+    )
+    assert r.status_code == 503
+    assert "vector store" in r.json()["detail"].lower()
+
+
+def test_ask_config_value_error_is_503():
+    with (
+        patch(
+            "app.main.retrieve_context",
+            return_value=RetrievalResult("ROI 係投資回報率。" * 5, best_distance=0.3),
+        ),
+        patch(
+            "app.main.generate_answer",
+            new_callable=AsyncMock,
+            side_effect=ValueError("Azure OpenAI API key or endpoint not configured"),
+        ),
+    ):
+        r = client.post(
+            "/ask",
+            json={"job_id": "job-cfg", "question": "咩係 ROI？"},
+        )
+        assert r.status_code == 503
+        assert "not configured" in r.json()["detail"].lower()
+
+
+def test_ask_client_value_error_is_400():
+    with (
+        patch(
+            "app.main.retrieve_context",
+            return_value=RetrievalResult("ROI 係投資回報率。" * 5, best_distance=0.3),
+        ),
+        patch(
+            "app.main.generate_answer",
+            new_callable=AsyncMock,
+            side_effect=ValueError("Question is empty"),
+        ),
+    ):
+        r = client.post(
+            "/ask",
+            json={"job_id": "job-client", "question": "咩係 ROI？"},
+        )
+        assert r.status_code == 400
 
 
 def test_ask_with_rag_calls_agent_b(tmp_path, monkeypatch):
