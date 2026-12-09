@@ -32,12 +32,22 @@ export interface GenerateResponse {
 export interface AskRequest {
   job_id: string;
   question: string;
+  /** Optional line currently playing — used for insert_after_script_id hint. */
+  current_script_id?: number | null;
+  /** Optional main-track position (seconds) — used for insert_after_script_id hint. */
+  current_time_sec?: number | null;
 }
 
 export interface AskResponse {
   clip_url?: string | null;
   text?: string | null;
+  /** Same Cantonese answer as `text` (Step 5). */
+  answer_text?: string | null;
   status: string;
+  /** Hint: play insertion after this script line ends. */
+  insert_after_script_id?: number | null;
+  /** Server-side sync latency in ms (POC; often multi-second). */
+  latency_ms?: number | null;
 }
 
 export interface HealthResponse {

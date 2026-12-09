@@ -4,6 +4,7 @@ FastAPI main application
 # Fix for Python 3.13: import audioop fix before any pydub imports
 import app.audioop_fix  # noqa: F401
 
+import time
 import uuid
 from pathlib import Path
 from typing import List, Tuple
@@ -22,17 +23,22 @@ from app.models import (
     ScriptItem,
 )
 from app.services.pdf_service import extract_text_from_pdf
-from app.services.llm_service import generate_script
-from app.services.tts_service import generate_audio
-from app.services.vector_db_service import store_document
-from app.services.job_store_service import enrich_script_timings, save_job_script
+from app.services.llm_service import WEAK_RAG_FALLBACK_ANSWER, generate_answer, generate_script
+from app.services.tts_service import generate_audio, generate_qna_clip
+from app.services.vector_db_service import is_weak_context, retrieve_context, store_document
+from app.services.job_store_service import (
+    enrich_script_timings,
+    load_job_script,
+    resolve_insert_after_script_id,
+    save_job_script,
+)
 from app.debug_logger import log_debug
 
 
 app = FastAPI(
     title="Cantonese Radio Show Generator",
-    description="Phase 1: Generate dual-host Cantonese radio show from PDF/text",
-    version="1.0.0"
+    description="Phase 1–2: Dual-host Cantonese radio show + mid-playback Q&A clips",
+    version="1.1.0"
 )
 
 # CORS middleware
@@ -229,14 +235,52 @@ async def generate_from_text(request: GenerateRequest):
 @app.post("/ask", response_model=AskResponse)
 async def ask_question(request: AskRequest):
     """
-    Mid-playback Q&A stub (Phase 2 Step 5).
+    Mid-playback Q&A (Phase 2 Step 5): RAG → Agent B → Ah Ming TTS clip.
 
-    Accepts AskRequest and returns 501 until Agent B + clip TTS land.
+    Synchronous for the POC — expect multi-second latency (LLM + TTS).
+    Empty/weak RAG returns a graceful Cantonese hand-back clip (HTTP 200, not 500).
     """
-    raise HTTPException(
-        status_code=501,
-        detail="POST /ask is not implemented yet (Step 5: Agent B + RAG clip)",
+    started = time.perf_counter()
+    job_id = (request.job_id or "").strip()
+    question = (request.question or "").strip()
+
+    if not job_id:
+        raise HTTPException(status_code=400, detail="job_id is required")
+    if not question:
+        raise HTTPException(status_code=400, detail="question is required")
+
+    job_data = load_job_script(job_id)
+    insert_after = resolve_insert_after_script_id(
+        job_data,
+        current_script_id=request.current_script_id,
+        current_time_sec=request.current_time_sec,
     )
+
+    try:
+        rag_context = retrieve_context(job_id, question)
+        if is_weak_context(rag_context):
+            answer_text = WEAK_RAG_FALLBACK_ANSWER
+        else:
+            answer_text = await generate_answer(question, rag_context)
+
+        clip_id = str(uuid.uuid4())
+        await generate_qna_clip(answer_text, job_id, clip_id)
+        clip_url = f"/static/audio/{job_id}_qna_{clip_id}.mp3"
+        latency_ms = int((time.perf_counter() - started) * 1000)
+
+        return AskResponse(
+            clip_url=clip_url,
+            text=answer_text,
+            answer_text=answer_text,
+            status="ready",
+            insert_after_script_id=insert_after,
+            latency_ms=latency_ms,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        # Real infra failures (TTS/LLM misconfig) — still avoid leaking stack traces
+        raise HTTPException(status_code=500, detail=f"Ask failed: {str(e)}")
 
 
 @app.get("/audio/{job_id}")

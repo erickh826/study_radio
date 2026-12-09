@@ -62,11 +62,26 @@ def retrieve_context(job_id: str, query: str, top_k: int = 3) -> str:
     """
     Retrieve the most relevant chunks for a query from the job's document store.
     Returns chunks joined as a single string, ready to pass to Agent B.
+
+    Empty / missing collections return "" (never raise) so Agent B can fall back gracefully.
     """
-    collection = _get_collection(job_id)
-    results = collection.query(
-        query_texts=[query],
-        n_results=min(top_k, collection.count()),
-    )
-    docs = results.get("documents", [[]])[0]
-    return "\n\n".join(docs)
+    try:
+        collection = _get_collection(job_id)
+        count = collection.count()
+        if count <= 0 or not (query or "").strip():
+            return ""
+        results = collection.query(
+            query_texts=[query],
+            n_results=min(top_k, count),
+        )
+        docs = results.get("documents", [[]])[0] or []
+        # Drop blank chunks
+        docs = [d.strip() for d in docs if isinstance(d, str) and d.strip()]
+        return "\n\n".join(docs)
+    except Exception:
+        return ""
+
+
+def is_weak_context(context: str, min_chars: int = 40) -> bool:
+    """True when RAG returned nothing useful for answering the question."""
+    return len((context or "").strip()) < min_chars

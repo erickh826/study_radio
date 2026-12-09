@@ -198,8 +198,43 @@ Generate radio show from plain text.
 
 **Response**: Same as `/upload`
 
-### `POST /ask` (stub — Step 5)
-Mid-playback Q&A. Accepts `{ "job_id", "question" }`; currently returns **501** until Agent B lands.
+### `POST /ask` (Phase 2 Step 5)
+Mid-playback Q&A: RAG (`retrieve_context`) → Agent B (brief Cantonese + hand-back) → Ah Ming TTS clip.
+
+**Request**:
+```json
+{
+  "job_id": "uuid-from-upload-or-generate",
+  "question": "咩係 ROI？",
+  "current_script_id": 12,
+  "current_time_sec": 45.2
+}
+```
+
+`current_script_id` / `current_time_sec` are optional; when present the response may include `insert_after_script_id`.
+
+**Response** (`status: "ready"`):
+```json
+{
+  "clip_url": "/static/audio/{job_id}_qna_{uuid}.mp3",
+  "text": "哇，有位聽眾 Peter 問得好…",
+  "answer_text": "哇，有位聽眾 Peter 問得好…",
+  "status": "ready",
+  "insert_after_script_id": 12,
+  "latency_ms": 4200
+}
+```
+
+**Latency (POC):** endpoint is **synchronous**. Expect several seconds (LLM + Azure TTS). `latency_ms` reports server wall time. Frontend (Step 6) should keep main audio playing while waiting.
+
+**Empty / weak RAG:** returns HTTP 200 with a graceful Cantonese “not enough notes” hand-back clip — not 500. Missing `job_id` / empty `question` → 400.
+
+**Verify with curl** (after a prior `/generate` or `/upload` that stored vectors):
+```bash
+curl -s -X POST http://localhost:8000/ask \
+  -H 'Content-Type: application/json' \
+  -d '{"job_id":"<JOB_ID>","question":"咩係 ROI？","current_time_sec":10}'
+```
 
 ### `GET /audio/{job_id}`
 Download/serve generated audio file.
@@ -219,10 +254,13 @@ backend/
 │   └── services/
 │       ├── __init__.py
 │       ├── pdf_service.py   # PDF text extraction
-│       ├── llm_service.py   # Agent A: Script generation
-│       └── tts_service.py   # Audio generation
+│       ├── llm_service.py   # Agent A script + Agent B Q&A
+│       ├── tts_service.py   # Main show + Q&A clip TTS
+│       ├── vector_db_service.py  # Chroma store/retrieve
+│       └── job_store_service.py  # Script/cues JSON + insert hint
 ├── static/
 │   └── audio/               # Generated audio files
+├── jobs/                    # Per-job script + cues JSON
 ├── requirements.txt
 ├── .env.example
 └── README.md
@@ -230,10 +268,11 @@ backend/
 
 ## Notes
 
-- **Phase 1 Scope**: Single-pass generation, no interruptions/Q&A yet
+- **Phase 1–2 Scope**: Single-pass generation + sync `/ask` Q&A clips (frontend interrupt UX is Step 6)
 - **PDF Limits**: First 10 pages by default (configurable via `MAX_PDF_PAGES`)
 - **Text Limits**: First 8000 characters sent to LLM (to control costs)
-- **Audio Storage**: Files stored in `./static/audio/` (relative to backend root)
+- **Audio Storage**: Main show at `./static/audio/{job_id}.mp3`; Q&A clips at `./static/audio/{job_id}_qna_{uuid}.mp3`
+- **Jobs**: Script + cues JSON at `./jobs/{job_id}.json`
 
 ## Troubleshooting
 
