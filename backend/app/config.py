@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     
     # File Storage
     audio_storage_path: str = "./static/audio"
+    jobs_storage_path: str = "./jobs"
     max_pdf_pages: int = 10
     
     class Config:

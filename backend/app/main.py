@@ -6,16 +6,26 @@ import app.audioop_fix  # noqa: F401
 
 import uuid
 from pathlib import Path
+from typing import List, Tuple
+
 from fastapi import FastAPI, UploadFile, File, HTTPException, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from app.config import settings
-from app.models import GenerateRequest, GenerateResponse, ScriptItem
+from app.models import (
+    AskRequest,
+    AskResponse,
+    CueItem,
+    GenerateRequest,
+    GenerateResponse,
+    ScriptItem,
+)
 from app.services.pdf_service import extract_text_from_pdf
 from app.services.llm_service import generate_script
 from app.services.tts_service import generate_audio
 from app.services.vector_db_service import store_document
+from app.services.job_store_service import enrich_script_timings, save_job_script
 from app.debug_logger import log_debug
 
 
@@ -38,10 +48,24 @@ app.add_middleware(
 # Ensure audio storage directory exists
 audio_storage_dir = Path(settings.audio_storage_path)
 audio_storage_dir.mkdir(parents=True, exist_ok=True)
+# Ensure jobs storage directory exists (script/cues JSON)
+Path(settings.jobs_storage_path).mkdir(parents=True, exist_ok=True)
 # Mount static directory (relative to backend root when running from backend/)
 static_dir = Path("static")
 static_dir.mkdir(exist_ok=True)
 app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+
+
+async def _synthesize_persist_and_respond(
+    job_id: str,
+    script: List[ScriptItem],
+) -> Tuple[List[ScriptItem], List[CueItem], str]:
+    """Run TTS, enrich timings from measured lengths, persist job JSON, return audio URL."""
+    _, durations = await generate_audio(script, job_id)
+    enriched, cues = enrich_script_timings(script, durations)
+    save_job_script(job_id, enriched, cues)
+    audio_url = f"/static/audio/{job_id}.mp3"
+    return enriched, cues, audio_url
 
 
 @app.get("/")
@@ -66,9 +90,10 @@ async def upload_file(
     
     This endpoint:
     1. Extracts text from PDF or reads TXT file
-    2. Generates script using LLM (Agent A)
-    3. Generates audio using TTS
-    4. Returns script and audio URL
+    2. Stores text in Vector DB for Phase 2 RAG
+    3. Generates script using LLM (Agent A)
+    4. Generates audio using TTS (with measured cues)
+    5. Persists script JSON and returns script, cues, and audio URL
     """
     job_id = str(uuid.uuid4())
     
@@ -144,15 +169,15 @@ async def upload_file(
         # Generate script
         script = await generate_script(text_content, course_name)
 
-        # Generate audio
-        await generate_audio(script, job_id)
-        audio_url = f"/static/audio/{job_id}.mp3"
+        # TTS + measured cues + persist job script
+        script, cues, audio_url = await _synthesize_persist_and_respond(job_id, script)
         
         return GenerateResponse(
             job_id=job_id,
             script=script,
             audio_url=audio_url,
-            status="completed"
+            status="completed",
+            cues=cues,
         )
     
     except ValueError as e:
@@ -167,31 +192,51 @@ async def generate_from_text(request: GenerateRequest):
     Generate radio show from plain text (no PDF upload).
     
     This endpoint:
-    1. Generates script using LLM (Agent A)
-    2. Generates audio using TTS
-    3. Returns script and audio URL
+    1. Stores text in Vector DB for Phase 2 RAG (same as /upload)
+    2. Generates script using LLM (Agent A)
+    3. Generates audio using TTS (with measured cues)
+    4. Persists script JSON and returns script, cues, and audio URL
     """
     job_id = str(uuid.uuid4())
     
     try:
+        if not request.text.strip():
+            raise HTTPException(status_code=400, detail="Text content is empty")
+
+        # Store document in Vector DB so paste path supports RAG
+        store_document(job_id, request.text)
+
         # Generate script
         script = await generate_script(request.text, request.course_name)
         
-        # Generate audio
-        audio_file_path = await generate_audio(script, job_id)
-        audio_url = f"/static/audio/{job_id}.mp3"
+        # TTS + measured cues + persist job script
+        script, cues, audio_url = await _synthesize_persist_and_respond(job_id, script)
         
         return GenerateResponse(
             job_id=job_id,
             script=script,
             audio_url=audio_url,
-            status="completed"
+            status="completed",
+            cues=cues,
         )
     
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Internal error: {str(e)}")
+
+
+@app.post("/ask", response_model=AskResponse)
+async def ask_question(request: AskRequest):
+    """
+    Mid-playback Q&A stub (Phase 2 Step 5).
+
+    Accepts AskRequest and returns 501 until Agent B + clip TTS land.
+    """
+    raise HTTPException(
+        status_code=501,
+        detail="POST /ask is not implemented yet (Step 5: Agent B + RAG clip)",
+    )
 
 
 @app.get("/audio/{job_id}")
@@ -226,4 +271,3 @@ async def health():
             settings.tts_provider == "azure" and settings.azure_speech_key
         )
     }
-

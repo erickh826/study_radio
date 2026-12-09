@@ -7,6 +7,16 @@ export interface ScriptItem {
   role: HostRole;
   text: string;
   duration_est?: number | null;
+  /** Measured start offset in the concatenated MP3 (seconds). */
+  start_sec?: number | null;
+}
+
+/** Measured per-line timeline from TTS segment lengths (Step 4+). */
+export interface CueItem {
+  id: number;
+  start_sec: number;
+  duration: number;
+  end_sec: number;
 }
 
 export type JobStatus = "generating" | "completed" | "error" | string;
@@ -16,6 +26,18 @@ export interface GenerateResponse {
   script: ScriptItem[];
   audio_url?: string | null;
   status: JobStatus;
+  cues?: CueItem[] | null;
+}
+
+export interface AskRequest {
+  job_id: string;
+  question: string;
+}
+
+export interface AskResponse {
+  clip_url?: string | null;
+  text?: string | null;
+  status: string;
 }
 
 export interface HealthResponse {
