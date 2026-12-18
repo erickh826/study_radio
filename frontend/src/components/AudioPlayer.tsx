@@ -24,9 +24,9 @@ export function AudioPlayer({
   onSeek,
   disabled = false,
 }: AudioPlayerProps) {
-  const { currentTime, duration, playing, ready, error } = state;
+  const { currentTime, duration, playing, ready, inserting, error } = state;
   const progress = duration > 0 ? Math.min(1, currentTime / duration) : 0;
-  const controlsDisabled = disabled || !ready;
+  const controlsDisabled = disabled || !ready || inserting;
 
   return (
     <div className="w-full" aria-label="Show player">
@@ -45,6 +45,11 @@ export function AudioPlayer({
           <span className="mx-1 opacity-50">/</span>
           <span>{formatTime(duration)}</span>
         </p>
+        {inserting ? (
+          <p className="text-sm text-[var(--muted)]" role="status">
+            主持人答緊你…
+          </p>
+        ) : null}
         {!ready && !error ? (
           <p className="text-sm text-[var(--muted)]" role="status">
             Loading audio…

@@ -2,12 +2,12 @@
 
 Next.js (TypeScript) + Tailwind UI for the Cantonese Radio Show Generator.
 
-**Step 3 scope:** upload / paste → generate → in-app player + script highlight. Question insert (director UI) lands in a later step.
+**Step 6 scope:** mid-playback Q&A director — ask while the show plays, insert the answer clip at the next script-line boundary, then resume the main track.
 
 ## Prerequisites
 
 - Node.js 20+
-- Backend running on port **8000** (see `../backend/README.md`)
+- Backend running on port **8000** (see `../backend/README.md`) with TTS/LLM configured for `/ask`
 
 ## Setup
 
@@ -39,6 +39,7 @@ Open [http://localhost:3000](http://localhost:3000).
 - `health()` → `GET /health`
 - `upload(file, courseName?)` → `POST /upload`
 - `generate(text, courseName?)` → `POST /generate`
+- `ask({ job_id, question, current_script_id?, current_time_sec? })` → `POST /ask`
 - `resolveAudioUrl`, `audioUrlForJob`, `staticAudioUrlForJob`
 
 ## Side-by-side local run
@@ -55,14 +56,13 @@ npm run dev
 ```
 
 - Backend: http://localhost:8000 (docs at `/docs`, health at `/health`)
-- Frontend: http://localhost:3000 (API status + generate → player)
+- Frontend: http://localhost:3000 (generate → player → mid-show ask)
 
-## Generate + play flow
+## Generate + play + ask flow
 
 On the home page (`ShowStudio` composition):
 
 1. Phase **loading** — optional course name; upload PDF/TXT or paste text.
 2. Phase **generating** — sync API call (often tens of seconds); keep the tab open.
-3. Phase **playing** — play / pause / seek; script list highlights the current line (Ah Ming / Miss Chan) via cumulative `duration_est` (scaled to real MP3 duration when available).
-
-Director hooks for Phase 2 (`getCurrentTime`, `pauseMain`, `resumeMain`, `playClip`) live on `useAudioDirector` / `AudioDirectorHandle` — unused by the UI until the ask/insert step.
+3. Phase **playing** — play / pause / seek; script highlight uses measured `cues` when the API returns them (else scaled `duration_est`).
+4. **Ask mid-show** — type a question while the main track plays. Status shows「主持人正在睇你嘅問題…」and **main audio keeps playing**. When the clip is ready, the UI waits for the end of the current (or server-hinted) script line, then `pauseMain` → play insertion → `resumeMain` at the saved position. Overlapping asks are disabled until the insert finishes. Answer text appears under the ask panel.
