@@ -55,13 +55,36 @@ class AskRequest(BaseModel):
     """Request model for mid-playback Q&A (Phase 2 / Step 5)."""
     job_id: str = Field(..., description="Job whose document/script to query")
     question: str = Field(..., description="Listener question in natural language")
+    current_script_id: Optional[int] = Field(
+        None,
+        description="Optional script line id currently playing (for insert_after hint)",
+    )
+    current_time_sec: Optional[float] = Field(
+        None,
+        description="Optional main-track playback position in seconds (for insert_after hint)",
+    )
 
 
 class AskResponse(BaseModel):
     """Response model for mid-playback Q&A clip (Phase 2 / Step 5)."""
     clip_url: Optional[str] = Field(None, description="URL to answer audio clip")
-    text: Optional[str] = Field(None, description="Answer text (Cantonese)")
-    status: str = Field(..., description="Status: 'ready', 'error', or stub state")
+    text: Optional[str] = Field(
+        None,
+        description="Answer text (Cantonese); alias of answer_text for clients",
+    )
+    answer_text: Optional[str] = Field(
+        None,
+        description="Answer text (Cantonese); same value as text",
+    )
+    status: str = Field(..., description="Status: 'ready' or 'error'")
+    insert_after_script_id: Optional[int] = Field(
+        None,
+        description="Hint: insert clip after this script line ends (client may still compute from cues)",
+    )
+    latency_ms: Optional[int] = Field(
+        None,
+        description="Server-side processing time in milliseconds (sync POC; expect multi-second)",
+    )
 
 
 class TTSRequest(BaseModel):

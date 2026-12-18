@@ -1,5 +1,5 @@
 """
-LLM service for script generation (Agent A)
+LLM service for script generation (Agent A) and mid-playback Q&A (Agent B).
 """
 import json
 from typing import List, Optional
@@ -40,6 +40,54 @@ Output format (JSON array):
 Source text to convert:
 {source_text}
 """
+
+
+# Agent B Prompt from prompt_design.md (brief Cantonese answer + hand-back line)
+AGENT_B_PROMPT_TEMPLATE = """You are 'Ah Ming'. A student just asked a question: '{user_question}'.
+Based on the context: '{rag_context}', answer the question briefly in 3 sentences.
+Style:
+Start with '哇，有位聽眾 Peter 問得好...'
+End with '好，希望解答到你啦，我哋繼續聽 Miss Chan 講落去。'
+Use Cantonese.
+Output plain Cantonese dialogue only — no JSON, no markdown, no English labels.
+"""
+
+# Graceful fallback when RAG is empty/weak (still TTS'd as a clip; never 500 for weak context)
+WEAK_RAG_FALLBACK_ANSWER = (
+    "哇，有位聽眾 Peter 問得好……不過呢個問題我哋手上嘅筆記暫時唔夠詳盡，"
+    "可能要稍後再查清楚先答到你。好，希望解答到你啦，我哋繼續聽 Miss Chan 講落去。"
+)
+
+
+async def generate_answer(question: str, rag_context: str) -> str:
+    """
+    Agent B: brief Cantonese Q&A answer with hand-back line.
+
+    Caller should pass weak/empty context detection; if context is empty this still
+    asks the LLM with a note, but prefer using WEAK_RAG_FALLBACK_ANSWER for empty RAG
+    to avoid latency and hallucinated facts.
+    """
+    question = (question or "").strip()
+    if not question:
+        raise ValueError("Question is empty")
+
+    context = (rag_context or "").strip() or "（沒有相關筆記內容）"
+    prompt = AGENT_B_PROMPT_TEMPLATE.format(
+        user_question=question.replace("'", "’"),
+        rag_context=context.replace("'", "’"),
+    )
+
+    if settings.llm_provider == "azure_openai":
+        answer = await _call_azure_openai_text(prompt)
+    elif settings.llm_provider == "anthropic":
+        answer = await _call_anthropic_text(prompt)
+    else:
+        raise ValueError(f"Unsupported LLM provider: {settings.llm_provider}")
+
+    cleaned = (answer or "").strip()
+    if not cleaned:
+        return WEAK_RAG_FALLBACK_ANSWER
+    return cleaned
 
 
 async def generate_script(source_text: str, course_name: Optional[str] = None) -> List[ScriptItem]:
@@ -411,4 +459,51 @@ async def _call_anthropic(prompt: str) -> str:
         content = content.split("```")[1].split("```")[0].strip()
     
     return content
+
+
+async def _call_azure_openai_text(prompt: str) -> str:
+    """Call Azure OpenAI for plain-text Agent B answers (not JSON)."""
+    from openai import AsyncAzureOpenAI
+
+    if not settings.azure_openai_api_key or not settings.azure_openai_endpoint:
+        raise ValueError("Azure OpenAI API key or endpoint not configured")
+    if not settings.azure_openai_deployment:
+        raise ValueError("Azure OpenAI deployment name not configured")
+
+    endpoint_clean = settings.azure_openai_endpoint.rstrip("/")
+    client = AsyncAzureOpenAI(
+        api_key=settings.azure_openai_api_key,
+        api_version=settings.azure_openai_api_version,
+        azure_endpoint=endpoint_clean,
+    )
+    response = await client.chat.completions.create(
+        model=settings.azure_openai_deployment,
+        messages=[
+            {
+                "role": "system",
+                "content": "You are Ah Ming, a Cantonese radio host. Reply in spoken Cantonese only.",
+            },
+            {"role": "user", "content": prompt},
+        ],
+        temperature=0.7,
+        max_tokens=400,
+    )
+    return (response.choices[0].message.content or "").strip()
+
+
+async def _call_anthropic_text(prompt: str) -> str:
+    """Call Anthropic for plain-text Agent B answers (not JSON)."""
+    from anthropic import AsyncAnthropic
+
+    if not settings.anthropic_api_key:
+        raise ValueError("Anthropic API key not configured")
+
+    client = AsyncAnthropic(api_key=settings.anthropic_api_key)
+    response = await client.messages.create(
+        model=settings.llm_model,
+        max_tokens=400,
+        messages=[{"role": "user", "content": prompt}],
+        system="You are Ah Ming, a Cantonese radio host. Reply in spoken Cantonese only.",
+    )
+    return (response.content[0].text or "").strip()
 

@@ -3,8 +3,8 @@ Vector DB service for document storage and RAG retrieval (Agent B foundation).
 Uses ChromaDB with local persistence.
 """
 import re
-from pathlib import Path
-from typing import List
+from dataclasses import dataclass
+from typing import List, Optional
 
 import chromadb
 from chromadb.utils import embedding_functions
@@ -13,6 +13,21 @@ from chromadb.utils import embedding_functions
 _CHROMA_PATH = "./chroma_db"
 _CHUNK_SIZE = 500       # characters per chunk
 _CHUNK_OVERLAP = 50     # overlap between consecutive chunks
+
+# Chroma DefaultEmbeddingFunction uses L2 distance by default (lower = closer).
+# Chunks farther than this from the query are treated as weak / unrelated RAG.
+_MAX_RELEVANT_DISTANCE = 1.15
+
+
+class VectorStoreError(RuntimeError):
+    """Operational failure talking to Chroma / embeddings (not empty retrieval)."""
+
+
+@dataclass(frozen=True)
+class RetrievalResult:
+    """RAG hit with optional best (lowest) distance for relevance gating."""
+    context: str
+    best_distance: Optional[float] = None
 
 
 def _get_collection(job_id: str):
@@ -58,15 +73,87 @@ def store_document(job_id: str, text: str) -> int:
     return len(chunks)
 
 
-def retrieve_context(job_id: str, query: str, top_k: int = 3) -> str:
+def retrieve_context(job_id: str, query: str, top_k: int = 3) -> RetrievalResult:
     """
     Retrieve the most relevant chunks for a query from the job's document store.
-    Returns chunks joined as a single string, ready to pass to Agent B.
+
+    Empty / zero-count collections return RetrievalResult("", None) so Agent B can
+    fall back gracefully. Chroma / embedding failures raise VectorStoreError —
+    callers must not treat those as weak RAG.
     """
-    collection = _get_collection(job_id)
-    results = collection.query(
-        query_texts=[query],
-        n_results=min(top_k, collection.count()),
-    )
-    docs = results.get("documents", [[]])[0]
-    return "\n\n".join(docs)
+    if not (query or "").strip():
+        return RetrievalResult("", None)
+
+    try:
+        collection = _get_collection(job_id)
+        count = collection.count()
+        if count <= 0:
+            return RetrievalResult("", None)
+        results = collection.query(
+            query_texts=[query],
+            n_results=min(top_k, count),
+            include=["documents", "distances"],
+        )
+    except VectorStoreError:
+        raise
+    except Exception as exc:
+        raise VectorStoreError(f"Vector store retrieval failed: {exc}") from exc
+
+    docs = results.get("documents", [[]])[0] or []
+    distances = results.get("distances", [[]])[0] or []
+
+    paired: List[tuple[str, Optional[float]]] = []
+    for i, doc in enumerate(docs):
+        if not isinstance(doc, str) or not doc.strip():
+            continue
+        dist: Optional[float] = None
+        if i < len(distances) and distances[i] is not None:
+            dist = float(distances[i])
+        paired.append((doc.strip(), dist))
+
+    if not paired:
+        return RetrievalResult("", None)
+
+    # Keep only chunks within the relevance budget when distances are present
+    relevant = [
+        (text, dist)
+        for text, dist in paired
+        if dist is None or dist <= _MAX_RELEVANT_DISTANCE
+    ]
+    if not relevant:
+        # Nearest neighbors exist but all are too far — weak / unrelated
+        best = min(d for _, d in paired if d is not None)
+        return RetrievalResult("", best)
+
+    best_distance = None
+    distances_present = [d for _, d in relevant if d is not None]
+    if distances_present:
+        best_distance = min(distances_present)
+
+    context = "\n\n".join(text for text, _ in relevant)
+    return RetrievalResult(context, best_distance)
+
+
+def is_weak_context(
+    context: str | RetrievalResult,
+    min_chars: int = 40,
+    max_distance: float = _MAX_RELEVANT_DISTANCE,
+    best_distance: Optional[float] = None,
+) -> bool:
+    """
+    True when RAG returned nothing useful for answering the question.
+
+    Uses both content length and (when available) embedding distance so an
+    unrelated nearest neighbor is not treated as strong support.
+    """
+    if isinstance(context, RetrievalResult):
+        best_distance = context.best_distance if best_distance is None else best_distance
+        text = context.context
+    else:
+        text = context
+
+    if len((text or "").strip()) < min_chars:
+        return True
+    if best_distance is not None and best_distance > max_distance:
+        return True
+    return False

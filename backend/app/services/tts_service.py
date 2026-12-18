@@ -39,6 +39,24 @@ async def generate_audio(script: List[ScriptItem], job_id: str) -> tuple[str, Li
     return str(output_path), durations
 
 
+async def generate_qna_clip(text: str, job_id: str, clip_id: str) -> str:
+    """
+    Synthesize a mid-playback Q&A clip as Host_Male (Ah Ming).
+
+    Writes `/static/audio/{job_id}_qna_{clip_id}.mp3` and returns that path.
+    """
+    audio_dir = Path(settings.audio_storage_path)
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    output_path = audio_dir / f"{job_id}_qna_{clip_id}.mp3"
+
+    item = ScriptItem(id=1, role="Host_Male", text=text)
+    if settings.tts_provider == "azure":
+        await _generate_azure_tts([item], output_path)
+    else:
+        raise ValueError(f"Unsupported TTS provider: {settings.tts_provider}")
+    return str(output_path)
+
+
 def _synthesize_item(item: ScriptItem) -> bytes:
     """Synthesize a single script item to raw MP3 bytes (blocking — run in executor)."""
     import azure.cognitiveservices.speech as speechsdk
