@@ -1,4 +1,4 @@
-import type { ScriptItem } from "./types";
+import type { CueItem, ScriptItem } from "./types";
 
 export interface ScriptCue {
   id: number;
@@ -68,4 +68,56 @@ export function scriptIdAtTime(
   }
   // Past the last estimated end (or seek near end): keep last line.
   return cues[cues.length - 1].id;
+}
+
+/**
+ * Prefer measured server `cues[]` when present; otherwise fall back to
+ * cumulative `duration_est` (scaled to real MP3 length when known).
+ */
+export function resolveScriptCues(
+  script: ScriptItem[],
+  serverCues?: CueItem[] | null,
+  audioDuration?: number | null,
+): ScriptCue[] {
+  if (serverCues && serverCues.length > 0) {
+    return serverCues.map((cue) => ({
+      id: cue.id,
+      start: cue.start_sec,
+      end: cue.end_sec,
+    }));
+  }
+  return buildScriptCues(script, audioDuration);
+}
+
+/** End time (seconds) of the cue for `scriptId`, or null if unknown. */
+export function cueEndForScriptId(
+  cues: ScriptCue[],
+  scriptId: number | null | undefined,
+): number | null {
+  if (scriptId == null || cues.length === 0) {
+    return null;
+  }
+  const match = cues.find((cue) => cue.id === scriptId);
+  return match ? match.end : null;
+}
+
+/**
+ * Boundary time to wait for before inserting: end of `insertAfterId` when
+ * known, else end of the line currently under `currentTime`.
+ */
+export function insertBoundaryTime(
+  cues: ScriptCue[],
+  currentTime: number,
+  insertAfterId?: number | null,
+): number {
+  if (cues.length === 0) {
+    return currentTime;
+  }
+  const hinted = cueEndForScriptId(cues, insertAfterId);
+  if (hinted != null) {
+    return hinted;
+  }
+  const activeId = scriptIdAtTime(cues, currentTime);
+  const end = cueEndForScriptId(cues, activeId);
+  return end ?? currentTime;
 }

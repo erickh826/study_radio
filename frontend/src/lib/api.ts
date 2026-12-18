@@ -3,7 +3,13 @@
  * Base URL comes from NEXT_PUBLIC_API_BASE_URL (default http://localhost:8000).
  */
 
-import { ApiError, type GenerateResponse, type HealthResponse } from "./types";
+import {
+  ApiError,
+  type AskRequest,
+  type AskResponse,
+  type GenerateResponse,
+  type HealthResponse,
+} from "./types";
 
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ||
@@ -92,6 +98,39 @@ export async function generate(
     throw await parseError(response);
   }
   return response.json() as Promise<GenerateResponse>;
+}
+
+/**
+ * POST /ask — mid-playback Q&A (RAG → Agent B → TTS clip).
+ * Synchronous; expect multi-second latency. Keep main audio playing while waiting.
+ */
+export async function ask(request: AskRequest): Promise<AskResponse> {
+  const body: AskRequest = {
+    job_id: request.job_id,
+    question: request.question,
+  };
+  if (
+    typeof request.current_script_id === "number" &&
+    Number.isFinite(request.current_script_id)
+  ) {
+    body.current_script_id = request.current_script_id;
+  }
+  if (
+    typeof request.current_time_sec === "number" &&
+    Number.isFinite(request.current_time_sec)
+  ) {
+    body.current_time_sec = request.current_time_sec;
+  }
+
+  const response = await fetch(joinUrl("/ask"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    throw await parseError(response);
+  }
+  return response.json() as Promise<AskResponse>;
 }
 
 /** Resolve a relative or absolute audio_url against the API base. */

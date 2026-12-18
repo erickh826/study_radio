@@ -25,6 +25,8 @@ export interface AudioDirectorState {
   duration: number;
   playing: boolean;
   ready: boolean;
+  /** True while an insertion clip is playing (Phase 2). */
+  inserting: boolean;
   error: string | null;
 }
 
@@ -33,6 +35,7 @@ const INITIAL_STATE: AudioDirectorState = {
   duration: 0,
   playing: false,
   ready: false,
+  inserting: false,
   error: null,
 };
 
@@ -97,15 +100,22 @@ export function useAudioDirector({
       if (!main || !url) {
         return;
       }
+      // T1: pause at sentence boundary (caller waits for cue end first).
       resumeAtRef.current = main.currentTime;
       main.pause();
-      setState((prev) => ({ ...prev, playing: false }));
+      setState((prev) => ({
+        ...prev,
+        playing: false,
+        inserting: true,
+        error: null,
+      }));
 
       let clip = clipRef.current;
       if (!clip) {
         clip = new Audio();
         clipRef.current = clip;
       }
+      clip.pause();
       clip.src = url;
       try {
         await clip.play();
@@ -119,11 +129,16 @@ export function useAudioDirector({
           clip?.addEventListener("error", done);
         });
       } catch {
-        // Ignore autoplay / network failures in the stub path.
+        setState((prev) => ({
+          ...prev,
+          inserting: false,
+          error: "Could not play the answer clip.",
+        }));
       }
 
       const resumeFrom = resumeAtRef.current ?? 0;
       resumeAtRef.current = null;
+      setState((prev) => ({ ...prev, inserting: false }));
       resumeMain(resumeFrom);
     },
     [resumeMain],
